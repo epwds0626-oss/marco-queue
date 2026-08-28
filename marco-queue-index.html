@@ -257,9 +257,11 @@ const terraceFlagRef = ref(db, 'marco-terrace-open');
 
 // テラス営業ON/OFF（管理側で marco-terrace-open を true/false に切替。未設定は true 扱い）
 let terraceOpen = true;
+window._terraceOpen = true;
 onValue(terraceFlagRef, (snap) => {
   const v = snap.val();
   terraceOpen = (v === null || v === undefined) ? true : !!v;
+  window._terraceOpen = terraceOpen;
   applyTerraceState();
 });
 
@@ -395,6 +397,14 @@ function checkName() {
 }
 
 function goStep(step) {
+  // テラス休止日は席希望ステップ(3)を丸ごとスキップ（残る選択肢が実質「店内」一択のため）
+  if (step === 3 && window._terraceOpen === false) {
+    window._selectedSeat = 'any'; // 店内のみ＝どちらでも可扱い
+    const cur = document.querySelector('.screen.active');
+    const curNum = cur ? parseInt(cur.id.replace('screen','')) : 2;
+    return goStep(curNum >= 4 ? 2 : 4); // 名前から戻る→子どもへ / 子どもから進む→名前へ
+  }
+
   if (step === 1) buildAdultGrid();
   if (step === 2) buildChildGrid();
   if (step === 3) { if (window._applyTerraceState) window._applyTerraceState(); }
@@ -408,9 +418,13 @@ function goStep(step) {
 
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen' + step).classList.add('active');
+  // 進捗ドット：テラスOFF時は席ステップ(dot3)を隠し、詰めて表示
+  const skipSeat = (window._terraceOpen === false);
   for (let i = 0; i < 6; i++) {
     const dot = document.getElementById('dot' + i);
     if (!dot) continue;
+    if (skipSeat && i === 3) { dot.style.display = 'none'; continue; }
+    dot.style.display = '';
     dot.className = 'step-dot';
     if (i === step) dot.classList.add('active');
     else if (i < step) dot.classList.add('done');
