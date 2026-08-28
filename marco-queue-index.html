@@ -32,6 +32,14 @@
   .wait-status-unit { font-size:14px; color:var(--navy); font-weight:600; }
   .wait-status-time { font-size:13px; color:var(--gray); margin-top:6px; }
   .wait-status-time strong { color:var(--navy); font-size:15px; }
+  /* 希望別内訳 */
+  .wait-split { display:flex; gap:10px; margin-top:14px; }
+  .wait-split .col { flex:1; background:#fff; border:1px solid var(--border); border-radius:10px; padding:10px 6px; }
+  .wait-split .col .t { font-size:12px; color:var(--gray); margin-bottom:3px; }
+  .wait-split .col .n { font-size:24px; font-weight:700; color:var(--navy); line-height:1; }
+  .wait-split .col .u { font-size:11px; color:var(--gray); }
+  .wait-split .col.terrace-off { opacity:.5; }
+  .wait-split .col.terrace-off .n { font-size:14px; color:var(--gray); padding:6px 0; }
   .notice-box { background:#fff; border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:24px; }
   .notice-box p { font-size:13px; color:var(--text); line-height:1.8; }
   .notice-box p+p { margin-top:8px; }
@@ -41,6 +49,24 @@
   .count-btn:active { transform:scale(.95); }
   .count-btn.selected { background:var(--navy); border-color:var(--navy); color:#fff; }
   .count-btn.selected span.unit { color:rgba(255,255,255,.7); }
+  /* 席希望ボタン */
+  .seat-list { display:flex; flex-direction:column; gap:12px; margin-bottom:20px; }
+  .seat-btn { width:100%; border:2px solid var(--border); border-radius:12px; background:#fff; cursor:pointer; padding:16px 18px; text-align:left; transition:all .15s; display:flex; align-items:center; gap:14px; }
+  .seat-btn:active { transform:scale(.98); }
+  .seat-btn.selected { border-color:var(--navy); background:var(--navy); }
+  .seat-btn.selected .seat-title,
+  .seat-btn.selected .seat-sub { color:#fff; }
+  .seat-btn.selected .seat-sub { color:rgba(255,255,255,.7); }
+  .seat-btn.selected .seat-ico { background:var(--gold); border-color:var(--gold); }
+  .seat-btn.primary { padding:20px 18px; border-color:var(--gold); }
+  .seat-btn.primary .seat-title { font-size:18px; }
+  .seat-ico { width:26px; height:26px; border-radius:50%; border:2px solid var(--border); flex-shrink:0; display:flex; align-items:center; justify-content:center; }
+  .seat-ico svg { width:14px; height:14px; opacity:0; }
+  .seat-btn.selected .seat-ico svg { opacity:1; }
+  .seat-text { flex:1; }
+  .seat-title { font-size:16px; font-weight:700; color:var(--navy); }
+  .seat-sub { font-size:12px; color:var(--gray); margin-top:2px; }
+  .seat-note { font-size:12px; color:var(--gray); line-height:1.7; margin-bottom:22px; background:#faf4e6; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
   .name-input { width:100%; padding:14px 16px; font-size:18px; border:2px solid var(--border); border-radius:10px; background:#fff; color:var(--navy); font-family:inherit; outline:none; margin-bottom:8px; transition:border-color .2s; }
   .name-input:focus { border-color:var(--gold); }
   .name-hint { font-size:12px; color:var(--gray); margin-bottom:24px; }
@@ -67,7 +93,7 @@
     100% { transform:scale(1); }
   }
   .btn-back { display:block; text-align:center; margin-top:14px; font-size:13px; color:var(--gray); cursor:pointer; padding:4px; }
-  .selection-summary { background:#fff; border:1px solid var(--border); border-radius:8px; padding:10px 14px; font-size:13px; color:var(--navy); margin-bottom:20px; display:flex; gap:16px; justify-content:center; }
+  .selection-summary { background:#fff; border:1px solid var(--border); border-radius:8px; padding:10px 14px; font-size:13px; color:var(--navy); margin-bottom:20px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
   .selection-summary span { color:var(--gray); }
 </style>
 </head>
@@ -84,6 +110,7 @@
       <div class="step-dot" id="dot2"></div>
       <div class="step-dot" id="dot3"></div>
       <div class="step-dot" id="dot4"></div>
+      <div class="step-dot" id="dot5"></div>
     </div>
 
     <!-- STEP 0 -->
@@ -92,6 +119,10 @@
       <p class="screen-desc">順番になりましたらLINEでお知らせします</p>
       <div class="wait-status-box">
         <div id="wait-status-content"><div class="wait-status-label">読み込み中...</div></div>
+        <div class="wait-split" id="wait-split" style="display:none;">
+          <div class="col"><div class="t">店内</div><div class="n" id="split-inside">0</div><div class="u">組待ち</div></div>
+          <div class="col" id="split-terrace-col"><div class="t">テラス</div><div class="n" id="split-terrace">0</div><div class="u">組待ち</div></div>
+        </div>
       </div>
       <div class="notice-box">
         <p>・店内混雑のため、外のお車内でお待ちいただくこともございます。</p>
@@ -119,22 +150,55 @@
       <span class="btn-back" onclick="goStep(1)">← 戻る</span>
     </div>
 
-    <!-- STEP 3: 名前入力 -->
+    <!-- STEP 3: 席希望 -->
     <div class="screen" id="screen3">
-      <div class="screen-title">お名前</div>
-      <p class="screen-desc">呼び出し時に使用します（苗字のみでOK）</p>
-      <div class="selection-summary">
-        <span>大人</span><strong id="summary-adult">-</strong>名　
-        <span>子ども</span><strong id="summary-child">-</strong>名
+      <div class="screen-title">お席のご希望</div>
+      <p class="screen-desc">ご希望のお席をお選びください</p>
+      <div class="seat-list">
+        <button class="seat-btn primary selected" id="seat-any" onclick="selectSeat('any')">
+          <div class="seat-ico"><svg viewBox="0 0 20 20" fill="none"><path d="M4 10l4 4 8-9" stroke="#1a2744" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="seat-text">
+            <div class="seat-title">どちらでも可</div>
+            <div class="seat-sub">一番早くご案内できます（おすすめ）</div>
+          </div>
+        </button>
+        <button class="seat-btn" id="seat-inside" onclick="selectSeat('inside')">
+          <div class="seat-ico"><svg viewBox="0 0 20 20" fill="none"><path d="M4 10l4 4 8-9" stroke="#1a2744" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="seat-text">
+            <div class="seat-title">店内がいい</div>
+            <div class="seat-sub">カウンター・テーブル席</div>
+          </div>
+        </button>
+        <button class="seat-btn" id="seat-terrace" onclick="selectSeat('terrace')">
+          <div class="seat-ico"><svg viewBox="0 0 20 20" fill="none"><path d="M4 10l4 4 8-9" stroke="#1a2744" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="seat-text">
+            <div class="seat-title">テラスがいい</div>
+            <div class="seat-sub">開放的な屋外席</div>
+          </div>
+        </button>
       </div>
-      <input type="text" class="name-input" id="name-input" placeholder="例：清水" maxlength="10" oninput="checkName()">
-      <p class="name-hint">※ 10文字以内でご入力ください</p>
-      <button class="btn-primary" id="btn-name" onclick="goStep(4)" disabled>次へ</button>
+      <p class="seat-note" id="seat-note-terrace">※ テラス席をご希望の場合、店内が空いてもお待ちいただくことがあります。</p>
+      <button class="btn-primary" id="btn-seat" onclick="goStep(4)">次へ</button>
       <span class="btn-back" onclick="goStep(2)">← 戻る</span>
     </div>
 
-    <!-- STEP 4: LINE登録 -->
+    <!-- STEP 4: 名前入力 -->
     <div class="screen" id="screen4">
+      <div class="screen-title">お名前</div>
+      <p class="screen-desc">呼び出し時に使用します（苗字のみでOK）</p>
+      <div class="selection-summary">
+        <span>大人</span><strong id="summary-adult">-</strong>名
+        <span>子ども</span><strong id="summary-child">-</strong>名
+        <span>席</span><strong id="summary-seat">-</strong>
+      </div>
+      <input type="text" class="name-input" id="name-input" placeholder="例：清水" maxlength="10" oninput="checkName()">
+      <p class="name-hint">※ 10文字以内でご入力ください</p>
+      <button class="btn-primary" id="btn-name" onclick="goStep(5)" disabled>次へ</button>
+      <span class="btn-back" onclick="goStep(3)">← 戻る</span>
+    </div>
+
+    <!-- STEP 5: LINE登録 -->
+    <div class="screen" id="screen5">
       <div class="screen-title">LINEで通知を受け取る</div>
       <p class="screen-desc">順番になったらLINEでお知らせします</p>
       <div class="qr-box">
@@ -147,11 +211,11 @@
         <p>③ 受付ボタンが緑色に変わったら押してください</p>
       </div>
       <button class="btn-primary" id="btn-register" onclick="registerQueue()">受付を完了する</button>
-      <span class="btn-back" onclick="goStep(3)">← 戻る</span>
+      <span class="btn-back" onclick="goStep(4)">← 戻る</span>
     </div>
 
-    <!-- STEP 5: 完了 -->
-    <div class="screen" id="screen5">
+    <!-- STEP 6: 完了 -->
+    <div class="screen" id="screen6">
       <div class="complete-icon">
         <svg viewBox="0 0 36 36" fill="none">
           <path d="M8 18l7 7L28 11" stroke="#c8a84b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -159,7 +223,7 @@
       </div>
       <div class="screen-title">受付完了しました</div>
       <div class="wait-info">
-        <div class="wait-label">現在の待ち組数</div>
+        <div class="wait-label" id="wait-info-label">現在の待ち組数</div>
         <div class="wait-number" id="wait-count">-</div>
         <div class="wait-unit">組待ち</div>
         <div class="wait-my-info" id="my-info"></div>
@@ -189,28 +253,82 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 const queueRef = ref(db, 'marco-queue');
+const terraceFlagRef = ref(db, 'marco-terrace-open');
+
+// テラス営業ON/OFF（管理側で marco-terrace-open を true/false に切替。未設定は true 扱い）
+let terraceOpen = true;
+onValue(terraceFlagRef, (snap) => {
+  const v = snap.val();
+  terraceOpen = (v === null || v === undefined) ? true : !!v;
+  applyTerraceState();
+});
+
+function applyTerraceState() {
+  // 席希望ボタン
+  const tBtn = document.getElementById('seat-terrace');
+  const tNote = document.getElementById('seat-note-terrace');
+  if (tBtn) {
+    if (terraceOpen) {
+      tBtn.style.display = '';
+      tBtn.querySelector('.seat-sub').textContent = '開放的な屋外席';
+      tBtn.disabled = false;
+      tBtn.style.opacity = '';
+      if (tNote) tNote.style.display = '';
+    } else {
+      // テラス休止日は非表示（誤選択防止）。既にテラス選択済みならanyに戻す
+      tBtn.style.display = 'none';
+      if (window._selectedSeat === 'terrace') window.selectSeat('any');
+      if (tNote) tNote.style.display = 'none';
+    }
+  }
+  // STEP0の内訳テラス列
+  const col = document.getElementById('split-terrace-col');
+  if (col) {
+    if (terraceOpen) { col.classList.remove('terrace-off'); document.getElementById('split-terrace').textContent = window._lastTerrace ?? 0; }
+    else { col.classList.add('terrace-off'); document.getElementById('split-terrace').textContent = '本日休止'; }
+  }
+}
+window._applyTerraceState = applyTerraceState;
 
 onValue(queueRef, (snapshot) => {
   const data = snapshot.val();
-  let count = 0;
-  if (data) Object.values(data).forEach(v => { if (v.status === 'waiting') count++; });
+  let total = 0, inside = 0, terrace = 0;
+  if (data) Object.values(data).forEach(v => {
+    if (v.status !== 'waiting') return;
+    total++;
+    // seatPref: any / inside / terrace 。any は両方の待ちに影響しうるが、
+    // 表示上は「店内側の列」に含める（実運用で先に流れる側）
+    if (v.seatPref === 'terrace') terrace++;
+    else inside++; // any と inside は店内カウントに寄せる
+  });
+  window._lastTerrace = terrace;
+
   const el = document.getElementById('wait-count');
-  if (el) el.textContent = count;
+  if (el) el.textContent = total;
+
+  // STEP0 サマリー
   const box = document.getElementById('wait-status-content');
+  const split = document.getElementById('wait-split');
   if (box) {
-    if (count === 0) {
+    if (total === 0) {
       box.innerHTML = `<div class="wait-status-zero">🎉 現在お待ちはございません</div>`;
+      if (split) split.style.display = 'none';
     } else {
-      const mins = count * MINS_PER_GROUP;
+      const mins = total * MINS_PER_GROUP;
       box.innerHTML = `
         <div class="wait-status-label">ただいま</div>
         <div class="wait-status-row">
-          <div class="wait-status-num">${count}</div>
+          <div class="wait-status-num">${total}</div>
           <div class="wait-status-unit">組 お待ちです</div>
         </div>
         <div class="wait-status-time">ご案内まで約 <strong>${mins}分</strong> の目安です</div>`;
+      if (split) {
+        split.style.display = 'flex';
+        document.getElementById('split-inside').textContent = inside;
+      }
     }
   }
+  applyTerraceState();
 });
 
 async function getLatestLineUserId() {
@@ -237,6 +355,7 @@ window._serverTimestamp = serverTimestamp;
 <script>
 let selectedAdult = null;
 let selectedChild = null;
+window._selectedSeat = 'any'; // 既定＝どちらでも可
 
 function buildGrid(id, start, end, onSelect, btnId) {
   const grid = document.getElementById(id);
@@ -258,6 +377,19 @@ function buildGrid(id, start, end, onSelect, btnId) {
 function buildAdultGrid() { buildGrid('adult-grid', 1, 8, n => selectedAdult = n, 'btn-adult'); }
 function buildChildGrid() { buildGrid('child-grid', 0, 7, n => selectedChild = n, 'btn-child'); }
 
+function selectSeat(pref) {
+  window._selectedSeat = pref;
+  ['any','inside','terrace'].forEach(k => {
+    const b = document.getElementById('seat-' + k);
+    if (b) b.classList.toggle('selected', k === pref);
+  });
+}
+window.selectSeat = selectSeat;
+
+function seatLabel(pref) {
+  return pref === 'terrace' ? 'テラス' : pref === 'inside' ? '店内' : 'どちらでも可';
+}
+
 function checkName() {
   document.getElementById('btn-name').disabled = document.getElementById('name-input').value.trim().length === 0;
 }
@@ -265,16 +397,18 @@ function checkName() {
 function goStep(step) {
   if (step === 1) buildAdultGrid();
   if (step === 2) buildChildGrid();
-  if (step === 3) {
+  if (step === 3) { if (window._applyTerraceState) window._applyTerraceState(); }
+  if (step === 4) {
     document.getElementById('summary-adult').textContent = selectedAdult;
     document.getElementById('summary-child').textContent = selectedChild;
+    document.getElementById('summary-seat').textContent = seatLabel(window._selectedSeat);
   }
-  if (step === 4) startLineWatch();
-  if (step !== 4) stopLineWatch();
+  if (step === 5) startLineWatch();
+  if (step !== 5) stopLineWatch();
 
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen' + step).classList.add('active');
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const dot = document.getElementById('dot' + i);
     if (!dot) continue;
     dot.className = 'step-dot';
@@ -340,19 +474,23 @@ async function registerQueue() {
   btn.textContent = '登録中...';
   try {
     const lineUserId = await window._getLatestLineUserId();
+    const seatPref = window._selectedSeat || 'any';
     const entry = {
       name,
       adult: selectedAdult,
       child: selectedChild,
       total: selectedAdult + selectedChild,
+      seatPref,                       // ★ 席希望を保存: any / inside / terrace
+      seatLabel: seatLabel(seatPref), // 店舗画面ですぐ読めるよう日本語も保存
       status: 'waiting',
       lineUserId: lineUserId || '',
       isBell: false,
       createdAt: window._serverTimestamp()
     };
     await window._push(window._queueRef, entry);
-    document.getElementById('my-info').textContent = name + ' 様　大人' + selectedAdult + '名・子ども' + selectedChild + '名';
-    goStep(5);
+    document.getElementById('my-info').textContent =
+      name + ' 様　大人' + selectedAdult + '名・子ども' + selectedChild + '名　（' + seatLabel(seatPref) + '）';
+    goStep(6);
     document.getElementById('steps').style.display = 'none';
   } catch(e) {
     console.error(e);
