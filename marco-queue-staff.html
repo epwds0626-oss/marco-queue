@@ -200,8 +200,8 @@
       <input type="text" class="form-input" id="r-note" placeholder="例：法事 8名様" maxlength="50">
     </div>
     <div class="modal-actions">
-      <button class="btn-modal-cancel" ontouchend="closeModal('reserve-modal')" onclick="closeModal('reserve-modal')">閉じる</button>
-      <button class="btn-modal-submit" ontouchend="submitReserve()" onclick="submitReserve()">登録する</button>
+      <button class="btn-modal-cancel" onclick="closeModal('reserve-modal')">閉じる</button>
+      <button class="btn-modal-submit" onclick="submitReserve()">登録する</button>
     </div>
   </div>
 </div>
@@ -228,6 +228,8 @@ const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 const queueRef = ref(db, 'marco-queue');
 const terraceFlagRef = ref(db, 'marco-terrace-open');
+// お客様が入力した文字から、画面を壊す記号を取り除く
+function safeText(t) { return String(t == null ? '' : t).replace(/[<>"'`&\\]/g, ''); }
 let allEntries = [];
 
 // ---- テラス営業フラグ ----
@@ -257,7 +259,7 @@ window.toggleTerrace = async function(checked) {
 onValue(queueRef, (snapshot) => {
   const data = snapshot.val() || {};
   allEntries = Object.entries(data)
-    .map(([key, val]) => ({ key, ...val }))
+    .map(([key, val]) => ({ key, ...val, name: safeText(val.name), note: safeText(val.note), staffMemo: safeText(val.staffMemo), lineUserId: String(val.lineUserId || '').replace(/\W/g, ''), adult: +val.adult || 0, child: +val.child || 0, total: +val.total || 0, bellNo: +val.bellNo || null }))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   document.getElementById('waiting-count').textContent = allEntries.filter(e => e.status === 'waiting').length;
   renderAll();
@@ -432,6 +434,9 @@ window.callCustomer = async function(key, name, total, lineUserId) {
     }
     await update(ref(db, 'marco-queue/' + key), { status:'called', calledAt: Date.now() });
   } catch(e) {
+    // LINEを送れなかったことを必ず知らせる（以前は何も出さずに「呼び出し済」にしていた）
+    console.error(e);
+    alert('⚠️ ' + name + ' 様にLINEを送れなかった可能性があります。直接お声がけください。');
     await update(ref(db, 'marco-queue/' + key), { status:'called', calledAt: Date.now() });
   }
   showOverlay(false);
@@ -471,7 +476,9 @@ window.openReserveModal = function() {
   document.getElementById('reserve-modal').classList.add('show');
 };
 
+let isSubmitting = false;   // 二重登録を防ぐ
 window.submitReserve = async function() {
+  if (isSubmitting) return;
   const name  = document.getElementById('r-name').value.trim();
   const adult = parseInt(document.getElementById('r-adult').value) || 0;
   const child = parseInt(document.getElementById('r-child').value) || 0;
@@ -480,9 +487,14 @@ window.submitReserve = async function() {
   const note  = document.getElementById('r-note').value.trim();
   if (!name) { alert('お名前を入力してください'); return; }
   if (adult + child === 0) { alert('人数を入力してください'); return; }
-  await push(queueRef, { name, adult, child, total:adult+child, seatPref, seatLabel, status:'waiting', lineUserId:'', isReserved:true, note:note||'', createdAt:serverTimestamp() });
-  closeModal('reserve-modal');
-  showToast('📋 ' + name + ' 様を登録しました');
+  isSubmitting = true;
+  try {
+    await push(queueRef, { name, adult, child, total:adult+child, seatPref, seatLabel, status:'waiting', lineUserId:'', isReserved:true, note:note||'', createdAt:serverTimestamp() });
+    closeModal('reserve-modal');
+    showToast('📋 ' + name + ' 様を登録しました');
+  } finally {
+    isSubmitting = false;
+  }
 };
 
 window.closeModal = function(id) { document.getElementById(id).classList.remove('show'); };
