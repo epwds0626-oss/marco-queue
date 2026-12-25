@@ -240,6 +240,51 @@ import { getDatabase, ref, push, onValue, serverTimestamp, get }
   from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
 
 const MINS_PER_GROUP = 10;
+// ===== 待ち時間の目安（実際に呼び出すまでにかかった時間から出す） 2026-12-25 =====
+// 過去の「受付→最初の呼び出し」の分数を、待ち組数・平日か土日か・曜日・時間帯ごとに学び、幅で出す。
+// 予約の直接入力と、2分未満・150分超の記録（押し忘れなど）は使わない。記録が30件未満の時は「組数×10分」。
+function waitCell(t) {
+  const d = new Date(t), h = d.getHours() + d.getMinutes() / 60, w = d.getDay();
+  const s = h < 11.5 ? 0 : h < 13 ? 1 : h < 16 ? 2 : h < 18.5 ? 3 : 4;
+  return ['s' + (w === 0 || w === 6 ? 'we' : 'wd') + s, 'd' + w + s];
+}
+function waitLearn(data) {
+  const A = Object.values(data || {}).filter(v => v && v.createdAt);
+  const end = v => v.calledAt || v.seatedAt || v.cancelledAt || v.absentAt || Infinity;
+  const R = [];
+  A.forEach(v => {
+    const w = (v.calledAt - v.createdAt) / 60000;
+    if (v.isReserved || !(w >= 2 && w <= 150)) return;
+    const n = A.filter(o => !o.isReserved && o.createdAt < v.createdAt && v.createdAt - o.createdAt < 10800000 && end(o) > v.createdAt).length;
+    R.push({ w, x: Math.min(n, 8), c: waitCell(v.createdAt) });
+  });
+  if (R.length < 30) return null;
+  const avg = f => R.reduce((s, r) => s + f(r), 0) / R.length;
+  const mx = avg(r => r.x), my = avg(r => r.w), q = avg(r => (r.x - mx) ** 2);
+  const b = q ? Math.max(0, avg(r => (r.x - mx) * (r.w - my)) / q) : 0, a = my - b * mx;
+  // 時間帯・曜日ごとのくせ。件数が少ない所は控えめに効かせる（件数＋10で割る）
+  const adj = {};
+  [0, 1].forEach(i => {
+    const g = {};
+    R.forEach(r => { (g[r.c[i]] = g[r.c[i]] || []).push(r.w - a - b * r.x - (i ? adj[r.c[0]] : 0)); });
+    for (const k in g) adj[k] = g[k].reduce((s, e) => s + e, 0) / (g[k].length + 10);
+  });
+  const f = (n, c) => Math.max(5, a + b * Math.min(n, 8) + (adj[c[0]] || 0) + (adj[c[1]] || 0));
+  const rt = R.map(r => r.w / f(r.x, r.c)).sort((x, y) => x - y);
+  const p = z => rt[Math.floor((rt.length - 1) * z)];
+  return { f, lo: p(0.3), hi: p(0.75) };
+}
+let waitModel = null, waitModelAt = 0;
+function waitText(data, count) {
+  const now = Date.now();
+  if (now - waitModelAt > 1800000) { waitModel = waitLearn(data); waitModelAt = now; }   // 30分ごとに学び直す
+  if (!waitModel) return (count * MINS_PER_GROUP) + '分';
+  const n = Object.values(data || {}).filter(v => v.status === 'waiting' && !v.isReserved && now - v.createdAt < 10800000).length;
+  const v = waitModel.f(n, waitCell(now)), r5 = x => Math.max(5, Math.round(x / 5) * 5);
+  const lo = r5(v * waitModel.lo), hi = Math.max(lo + 10, r5(v * waitModel.hi));
+  return lo + '〜' + hi + '分';
+}
+
 const firebaseConfig = {
   apiKey: "AIzaSyC6HkSHYl_-hsDVdxGXz8NqJFMJv0KK_OU",
   authDomain: "wcsa-shift.firebaseapp.com",
@@ -316,14 +361,13 @@ onValue(queueRef, (snapshot) => {
       box.innerHTML = `<div class="wait-status-zero">🎉 現在お待ちはございません</div>`;
       if (split) split.style.display = 'none';
     } else {
-      const mins = total * MINS_PER_GROUP;
       box.innerHTML = `
         <div class="wait-status-label">ただいま</div>
         <div class="wait-status-row">
           <div class="wait-status-num">${total}</div>
           <div class="wait-status-unit">組 お待ちです</div>
         </div>
-        <div class="wait-status-time">ご案内まで約 <strong>${mins}分</strong> の目安です</div>`;
+        <div class="wait-status-time">ご案内まで約 <strong>${waitText(data, total)}</strong> の目安です</div>`;
       if (split) {
         split.style.display = 'flex';
         document.getElementById('split-inside').textContent = inside;

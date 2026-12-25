@@ -69,6 +69,7 @@
   .queue-actions { display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
   .btn-call { padding:8px 12px; background:var(--orange); color:#fff; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
   .btn-seat { padding:8px 12px; background:var(--green); color:#fff; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .btn-recall { padding:8px 12px; background:#fff; color:var(--orange); border:1px solid var(--orange); border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
   .btn-absent { padding:7px 12px; background:#fff; color:var(--red); border:1px solid var(--red); border-radius:8px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; }
   .btn-cancel { padding:7px 12px; background:#fff; color:var(--red); border:1px solid var(--red); border-radius:8px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; }
   .memo-area { margin-top:8px; display:flex; gap:6px; }
@@ -121,6 +122,15 @@
   .cal-d { line-height:1; }
   .cal-badge { margin-top:2px; font-size:10px; background:var(--gold,#c9a24b); color:#fff; border-radius:10px; padding:1px 6px; font-weight:700; }
   .cal-cell.sel .cal-badge { background:#fff; color:var(--navy,#1a2b4a); }
+  /* スマホの幅では、ボタンをカードの下に横並びにする（メモ欄と重ならないように） */
+  @media (max-width:560px) {
+    .queue-card { flex-wrap:wrap; }
+    .queue-card .queue-info { flex:1 1 0; min-width:0; }
+    .queue-card .queue-actions { flex:1 0 100%; flex-direction:row; }
+    .queue-card .queue-actions button { flex:1; padding:12px 4px; }
+    .btn-memo-save { white-space:nowrap; flex-shrink:0; }
+    .memo-input { min-width:0; }
+  }
 </style>
 </head>
 <body>
@@ -400,6 +410,7 @@ function renderEntries(entries, mode) {
     if (e.status === 'called') {
       actions = `<div class="queue-actions">
         <button class="btn-seat" onclick="seatCustomer('${e.key}','${e.name}')">✅ 案内</button>
+        <button class="btn-recall" onclick="recallCustomer('${e.key}','${e.name}',${e.total},'${e.lineUserId||''}')">🔁 もう一度呼出</button>
         <button class="btn-absent" onclick="absentCustomer('${e.key}','${e.name}')">不在</button>
       </div>`;
     }
@@ -421,25 +432,32 @@ function renderEntries(entries, mode) {
   }).join('');
 }
 
-window.callCustomer = async function(key, name, total, lineUserId) {
-  if (!confirm(name + ' 様（' + total + '名）を呼び出しますか？')) return;
+window.callCustomer = async function(key, name, total, lineUserId, isRecall) {
+  if (!confirm(name + ' 様（' + total + '名）' + (isRecall ? 'にもう一度呼び出しをしますか？' : 'を呼び出しますか？'))) return;
+  // 最初に呼んだ時刻は残す（待ち時間の目安の計算に使う）。2回目以降は recalledAt に入れる
+  const called = isRecall ? { status:'called', recalledAt: Date.now() } : { status:'called', calledAt: Date.now() };
   showOverlay(true);
   try {
     if (lineUserId && lineUserId !== '' && lineUserId !== 'undefined') {
       const url = GAS_URL + '?action=call&userId=' + encodeURIComponent(lineUserId) + '&name=' + encodeURIComponent(name) + '&total=' + total;
       await fetch(url, {mode:'no-cors'});
-      showToast('📲 ' + name + ' 様にLINE通知しました');
+      showToast((isRecall ? '🔁 ' : '📲 ') + name + ' 様に' + (isRecall ? '再度' : '') + 'LINE通知しました');
     } else {
       showToast('⚠️ LINE未登録のためステータスのみ更新');
     }
-    await update(ref(db, 'marco-queue/' + key), { status:'called', calledAt: Date.now() });
+    await update(ref(db, 'marco-queue/' + key), called);
   } catch(e) {
     // LINEを送れなかったことを必ず知らせる（以前は何も出さずに「呼び出し済」にしていた）
     console.error(e);
     alert('⚠️ ' + name + ' 様にLINEを送れなかった可能性があります。直接お声がけください。');
-    await update(ref(db, 'marco-queue/' + key), { status:'called', calledAt: Date.now() });
+    await update(ref(db, 'marco-queue/' + key), called);
   }
   showOverlay(false);
+};
+
+// もう一度呼出（気づかないお客様への再通知）
+window.recallCustomer = function(key, name, total, lineUserId) {
+  return window.callCustomer(key, name, total, lineUserId, true);
 };
 
 window.seatCustomer = async function(key, name) {
