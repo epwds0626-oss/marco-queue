@@ -14,6 +14,8 @@
     --orange:#e67e22;
   }
   body { font-family:'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif; background:var(--bg); min-height:100vh; }
+  .offline-bar { display:none; background:#c0392b; color:#fff; font-size:13px; font-weight:700; line-height:1.5; padding:10px 16px; text-align:center; }
+  .offline-bar.show { display:block; }
   .header { background:var(--navy); border-bottom:3px solid var(--gold); padding:12px 16px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:100; }
   .header-left h1 { color:var(--gold); font-size:16px; font-weight:700; }
   .header-left p { color:rgba(255,255,255,.5); font-size:11px; margin-top:1px; }
@@ -145,6 +147,7 @@
 </div>
 
 <div id="main-screen">
+  <div class="offline-bar" id="offline-bar" role="alert">⚠️ 通信が切れています。押した内容はまだほかの端末に届いていません。Wi-Fiを確かめてください</div>
   <div class="header">
     <div class="header-left"><h1>パスタのマルコ</h1><p>スタッフ管理</p></div>
     <div class="header-right">
@@ -275,13 +278,52 @@ onValue(queueRef, (snapshot) => {
   renderAll();
 });
 
+// 通信が5秒以上切れたら、赤い帯で知らせる
+let offlineTimer = null;
+onValue(ref(db, '.info/connected'), (s) => {
+  clearTimeout(offlineTimer);
+  const bar = document.getElementById('offline-bar');
+  if (s.val() === true) bar.classList.remove('show');
+  else offlineTimer = setTimeout(() => bar.classList.add('show'), 5000);
+});
+
+// 入力途中のメモを、一覧の描き直しで消さないための控え
+let memoComposing = false;     // 日本語の変換中は描き直しを待つ
+let renderPending = false;
+document.addEventListener('compositionstart', (ev) => {
+  if (ev.target.classList && ev.target.classList.contains('memo-input')) memoComposing = true;
+});
+document.addEventListener('compositionend', () => {
+  if (!memoComposing) return;
+  memoComposing = false;
+  if (renderPending) setTimeout(renderAll, 0);
+});
+function keepMemos() {
+  const act = document.activeElement;
+  return [...document.querySelectorAll('.memo-input')]
+    .filter(i => i.value !== i.defaultValue || i === act)
+    .map(i => ({ id: i.id, value: i.value, dirty: i.value !== i.defaultValue, focus: i === act, from: i.selectionStart, to: i.selectionEnd }));
+}
+function restoreMemos(kept) {
+  kept.forEach(k => {
+    const i = document.getElementById(k.id);
+    if (!i) return;
+    if (k.dirty) i.value = k.value;
+    if (k.focus) { i.focus({ preventScroll: true }); i.setSelectionRange(k.from, k.to); }
+  });
+}
+
 function renderAll() {
+  if (memoComposing) { renderPending = true; return; }
+  renderPending = false;
+  const kept = keepMemos();
   const waiting = allEntries.filter(e => e.status === 'waiting');
   const _tk = todayKey();
   const called  = allEntries.filter(e => e.status === 'called' && dayKey(e.calledAt || e.createdAt) === _tk);
   historyAll = allEntries.filter(e => ['seated','cancelled','absent'].includes(e.status)).reverse();
   document.getElementById('queue-waiting').innerHTML = renderEntries(waiting, 'waiting');
   document.getElementById('queue-called').innerHTML  = renderEntries(called, 'called');
+  restoreMemos(kept);
   renderHistoryView();
 }
 
