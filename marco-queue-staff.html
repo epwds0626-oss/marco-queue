@@ -474,6 +474,26 @@ function renderEntries(entries, mode) {
   }).join('');
 }
 
+// 保存を待つ。通信が切れていると完了が返ってこないので、8秒で待つのをやめて知らせる。
+// true＝保存できた／null＝つながりしだい自動で保存される／false＝保存できなかった
+async function saved(write) {
+  let timer;
+  try {
+    const ok = await Promise.race([
+      write.then(() => true),
+      new Promise(r => { timer = setTimeout(() => r(null), 8000); })
+    ]);
+    if (!ok) alert('⚠️ 通信が切れているため、まだ保存できていません。\nこの画面を閉じずに、Wi-Fiを確かめてください。つながると自動で保存されます。同じ操作をもう一度しないでください。');
+    return ok;
+  } catch (e) {
+    console.error(e);
+    alert('⚠️ 保存できませんでした。今の状態を確かめてから、もう一度押してください。');
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 window.callCustomer = async function(key, name, total, lineUserId, isRecall) {
   if (!confirm(name + ' 様（' + total + '名）' + (isRecall ? 'にもう一度呼び出しをしますか？' : 'を呼び出しますか？'))) return;
   // 最初に呼んだ時刻は残す（待ち時間の目安の計算に使う）。2回目以降は recalledAt に入れる
@@ -482,19 +502,22 @@ window.callCustomer = async function(key, name, total, lineUserId, isRecall) {
   try {
     if (lineUserId && lineUserId !== '' && lineUserId !== 'undefined') {
       const url = GAS_URL + '?action=call&userId=' + encodeURIComponent(lineUserId) + '&name=' + encodeURIComponent(name) + '&total=' + total;
-      await fetch(url, {mode:'no-cors'});
+      // 返事が20秒来ない時は、送れなかった可能性があると知らせる
+      await Promise.race([
+        fetch(url, {mode:'no-cors'}),
+        new Promise((_, ng) => setTimeout(() => ng(new Error('timeout')), 20000))
+      ]);
       showToast((isRecall ? '🔁 ' : '📲 ') + name + ' 様に' + (isRecall ? '再度' : '') + 'LINE通知しました');
     } else {
       showToast('⚠️ LINE未登録のためステータスのみ更新');
     }
-    await update(ref(db, 'marco-queue/' + key), called);
   } catch(e) {
     // LINEを送れなかったことを必ず知らせる（以前は何も出さずに「呼び出し済」にしていた）
     console.error(e);
     alert('⚠️ ' + name + ' 様にLINEを送れなかった可能性があります。直接お声がけください。');
-    await update(ref(db, 'marco-queue/' + key), called);
   }
   showOverlay(false);
+  await saved(update(ref(db, 'marco-queue/' + key), called));
 };
 
 // もう一度呼出（気づかないお客様への再通知）
@@ -504,26 +527,26 @@ window.recallCustomer = function(key, name, total, lineUserId) {
 
 window.seatCustomer = async function(key, name) {
   if (!confirm(name + ' 様を着席済にしますか？')) return;
-  await update(ref(db, 'marco-queue/' + key), { status:'seated', seatedAt: Date.now() });
+  if (!await saved(update(ref(db, 'marco-queue/' + key), { status:'seated', seatedAt: Date.now() }))) return;
   showToast('✅ ' + name + ' 様　着席済');
 };
 
 window.absentCustomer = async function(key, name) {
   if (!confirm(name + ' 様を不在にしますか？')) return;
-  await update(ref(db, 'marco-queue/' + key), { status:'absent', absentAt: Date.now() });
+  if (!await saved(update(ref(db, 'marco-queue/' + key), { status:'absent', absentAt: Date.now() }))) return;
   showToast('⚠️ ' + name + ' 様　不在');
 };
 
 window.cancelCustomer = async function(key, name) {
   if (!confirm(name + ' 様をキャンセルしますか？')) return;
-  await update(ref(db, 'marco-queue/' + key), { status:'cancelled', cancelledAt: Date.now() });
+  if (!await saved(update(ref(db, 'marco-queue/' + key), { status:'cancelled', cancelledAt: Date.now() }))) return;
   showToast('❌ ' + name + ' 様　キャンセル');
 };
 
 window.saveMemo = async function(key) {
   const input = document.getElementById('memo-' + key);
   if (!input) return;
-  await update(ref(db, 'marco-queue/' + key), { staffMemo: input.value.trim() });
+  if (!await saved(update(ref(db, 'marco-queue/' + key), { staffMemo: input.value.trim() }))) return;
   showToast('🗒 メモを保存しました');
 };
 
@@ -549,8 +572,10 @@ window.submitReserve = async function() {
   if (adult + child === 0) { alert('人数を入力してください'); return; }
   isSubmitting = true;
   try {
-    await push(queueRef, { name, adult, child, total:adult+child, seatPref, seatLabel, status:'waiting', lineUserId:'', isReserved:true, note:note||'', createdAt:serverTimestamp() });
+    const ok = await saved(push(queueRef, { name, adult, child, total:adult+child, seatPref, seatLabel, status:'waiting', lineUserId:'', isReserved:true, note:note||'', createdAt:serverTimestamp() }));
+    if (ok === false) return;   // 入力した内容は残す
     closeModal('reserve-modal');
+    if (!ok) return;
     showToast('📋 ' + name + ' 様を登録しました');
   } finally {
     isSubmitting = false;

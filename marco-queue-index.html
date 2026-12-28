@@ -11,6 +11,8 @@
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   :root { --navy:#1a2744; --gold:#c8a84b; --cream:#fdf8f0; --text:#1a2744; --gray:#8a8a8a; --border:#ddd5c0; --green:#27ae60; }
   body { font-family:'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif; background:var(--navy); min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:24px 16px; }
+  .offline-bar { display:none; background:#c0392b; color:#fff; font-size:14px; font-weight:700; line-height:1.6; padding:12px 16px; text-align:center; border-radius:12px; width:100%; max-width:420px; margin-bottom:12px; }
+  .offline-bar.show { display:block; }
   .card { background:var(--cream); border-radius:16px; width:100%; max-width:420px; overflow:hidden; box-shadow:0 8px 40px rgba(0,0,0,.4); }
   .card-header { background:var(--navy); padding:20px 24px 16px; text-align:center; border-bottom:3px solid var(--gold); }
   .store-name { color:var(--gold); font-size:22px; font-weight:700; letter-spacing:.12em; }
@@ -98,6 +100,7 @@
 </style>
 </head>
 <body>
+<div class="offline-bar" id="offline-bar" role="alert">⚠️ 通信が切れています<br>スタッフにお声がけください</div>
 <div class="card">
   <div class="card-header">
     <div class="store-name">パスタのマルコ</div>
@@ -299,6 +302,7 @@ const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 const queueRef = ref(db, 'marco-queue');
 const terraceFlagRef = ref(db, 'marco-terrace-open');
+let latestQueue = {};   // 最新の待ちリスト（同じLINEの二重登録を防ぐ）
 
 // テラス営業ON/OFF（管理側で marco-terrace-open を true/false に切替。未設定は true 扱い）
 let terraceOpen = true;
@@ -337,8 +341,18 @@ function applyTerraceState() {
 }
 window._applyTerraceState = applyTerraceState;
 
+// 通信が5秒以上切れたら、赤い帯で知らせる
+let offlineTimer = null;
+onValue(ref(db, '.info/connected'), (s) => {
+  clearTimeout(offlineTimer);
+  const bar = document.getElementById('offline-bar');
+  if (s.val() === true) bar.classList.remove('show');
+  else offlineTimer = setTimeout(() => bar.classList.add('show'), 5000);
+});
+
 onValue(queueRef, (snapshot) => {
   const data = snapshot.val();
+  latestQueue = data || {};
   let total = 0, inside = 0, terrace = 0;
   if (data) Object.values(data).forEach(v => {
     if (v.status !== 'waiting') return;
@@ -376,6 +390,9 @@ onValue(queueRef, (snapshot) => {
   }
   applyTerraceState();
 });
+
+// そのLINEの人が、すでに待ちリストにいるか
+window._isUserWaiting = (userId) => Object.values(latestQueue).some(v => v.lineUserId === userId && v.status === 'waiting');
 
 async function getLatestLineUserId() {
   try {
@@ -496,7 +513,7 @@ function startLineWatch() {
   }
   lineWatchTimer = setInterval(async () => {
     const userId = await window._getLatestLineUserId();
-    if (userId) {
+    if (userId && lineWatchActive) {
       const b = document.getElementById('btn-register');
       if (b) {
         b.textContent = '✅ 受付を完了する';
@@ -504,7 +521,7 @@ function startLineWatch() {
         b.style.color = '#fff';
         b.style.cursor = 'pointer';
         b.style.animation = 'pulse 0.6s ease 2';
-        b.onclick = () => registerQueue();
+        b.onclick = () => registerQueue(userId);   // ここで見つけたLINEをそのまま使う
       }
       stopLineWatch();
     }
@@ -527,14 +544,20 @@ function stopLineWatch() {
   }
 }
 
-async function registerQueue() {
+// lineUserId：ボタンが緑になった時に見つけたLINE。押した時に探し直すと、
+// 後から「1」を送った別のお客様のLINEや、空のまま登録されることがある
+async function registerQueue(lineUserId) {
   const name = document.getElementById('name-input').value.trim();
   if (!name) return;
+  if (!lineUserId || window._isUserWaiting(lineUserId)) {
+    alert('LINEを確認できませんでした。お手数ですが、もう一度LINEで「1」を送信してください。');
+    startLineWatch();
+    return;
+  }
   const btn = document.getElementById('btn-register');
   btn.disabled = true;
   btn.textContent = '登録中...';
   try {
-    const lineUserId = await window._getLatestLineUserId();
     const seatPref = window._selectedSeat || 'any';
     const entry = {
       name,
@@ -544,7 +567,7 @@ async function registerQueue() {
       seatPref,                       // ★ 席希望を保存: any / inside / terrace
       seatLabel: seatLabel(seatPref), // 店舗画面ですぐ読めるよう日本語も保存
       status: 'waiting',
-      lineUserId: lineUserId || '',
+      lineUserId,
       isBell: false,
       createdAt: window._serverTimestamp()
     };
