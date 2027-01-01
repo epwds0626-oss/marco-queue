@@ -67,6 +67,8 @@
   .seat-badge.inside { background:#eef1fa; color:#2c3e78; }
   .seat-badge.any { background:#f5f5f5; color:#777; }
   .queue-note { font-size:12px; color:var(--purple); margin-top:4px; background:#f9f0ff; border-radius:4px; padding:3px 8px; display:inline-block; }
+  .queue-wait { font-size:13px; font-weight:700; color:#b9460b; }
+  .tab-btn { font-size:14px !important; }
   .queue-time-badge { font-size:11px; background:#f5f5f5; border-radius:4px; padding:2px 6px; color:var(--gray); }
   .queue-actions { display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
   .btn-call { padding:8px 12px; background:var(--orange); color:#fff; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
@@ -321,6 +323,8 @@ function renderAll() {
   const _tk = todayKey();
   const called  = allEntries.filter(e => e.status === 'called' && dayKey(e.calledAt || e.createdAt) === _tk);
   historyAll = allEntries.filter(e => ['seated','cancelled','absent'].includes(e.status)).reverse();
+  document.getElementById('tab-waiting').textContent = '待ち中 ' + waiting.length;
+  document.getElementById('tab-called').textContent = '呼び出し済 ' + called.length;
   document.getElementById('queue-waiting').innerHTML = renderEntries(waiting, 'waiting');
   document.getElementById('queue-called').innerHTML  = renderEntries(called, 'called');
   restoreMemos(kept);
@@ -410,6 +414,14 @@ window.histPickDay = function(k) {
   renderHistoryView();
 };
 
+// 【R9.1.1】待ち時間（受付から何分か）。待ち中・呼び出し済の人だけに出し（予約の直接入力は除く）、30秒ごとに数え直す
+function waitText(t) { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)); return m < 600 ? m + '分待ち' : ''; }
+function waitBadge(e) {
+  if (!e.createdAt || e.isReserved || (e.status !== 'waiting' && e.status !== 'called')) return '';
+  return `<span class="queue-wait" data-t="${Number(e.createdAt)}">${waitText(Number(e.createdAt))}</span>`;
+}
+setInterval(() => document.querySelectorAll('.queue-wait').forEach(el => { el.textContent = waitText(+el.dataset.t); }), 30000);
+
 function ts(t) { return t ? new Date(t).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}) : '--:--'; }
 
 function seatBadge(e) {
@@ -465,7 +477,7 @@ function renderEntries(entries, mode) {
         <div class="queue-meta">
           <span>大人${e.adult}名・子ども${e.child}名（計${e.total}名）</span>
           ${seatBadge(e)}
-          <span class="queue-time-badge">${ts(e.createdAt)}受付</span>
+          <span class="queue-time-badge">${ts(e.createdAt)}受付</span>${waitBadge(e)}
         </div>
         ${noteHtml}${memoHtml}
       </div>
